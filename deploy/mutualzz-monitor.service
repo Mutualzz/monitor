@@ -1,0 +1,33 @@
+[Unit]
+Description=Mutualzz uptime checker and status API
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=mzmonitor
+Group=mzmonitor
+WorkingDirectory=/opt/mutualzz-monitor
+EnvironmentFile=/etc/mutualzz-monitor.env
+Environment=MONITOR_DB_PATH=/var/lib/mutualzz-monitor/monitor.db
+Environment=MONITOR_HOST=127.0.0.1
+Environment=MONITOR_PORT=3040
+ExecStart=/usr/bin/node /opt/mutualzz-monitor/index.mjs
+Restart=always
+RestartSec=5
+StateDirectory=mutualzz-monitor
+StateDirectoryMode=0700
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+ReadWritePaths=/var/lib/mutualzz-monitor
+
+[Install]
+WantedBy=multi-user.target

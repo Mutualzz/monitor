@@ -1,4 +1,6 @@
 import { setTimeout as delay } from "timers/promises";
+import type { Announcement } from "./Alerter.ts";
+import { decideAnnouncement } from "./announce.ts";
 import { runCheck } from "./checks/index.ts";
 import { config } from "./Config.ts";
 import { logger } from "./Logger.ts";
@@ -7,17 +9,11 @@ import type { CheckResult, Monitor, MonitorStatus } from "./types.ts";
 
 const STAGGER_MS = 2_000;
 
-export interface Transition {
-  monitor: Monitor;
-  previous: MonitorStatus | null;
-  current: MonitorState;
-}
-
-type TransitionListener = (transition: Transition) => void;
+type AnnouncementListener = (announcement: Announcement) => void;
 
 export class Scheduler {
   private readonly timers = new Map<string, NodeJS.Timeout>();
-  private readonly listeners: TransitionListener[] = [];
+  private readonly listeners: AnnouncementListener[] = [];
   private readonly abort = new AbortController();
 
   constructor(
@@ -25,7 +21,7 @@ export class Scheduler {
     private readonly monitors: Monitor[],
   ) {}
 
-  onTransition(listener: TransitionListener) {
+  onAnnouncement(listener: AnnouncementListener) {
     this.listeners.push(listener);
   }
 
@@ -73,25 +69,48 @@ export class Scheduler {
     if (this.abort.signal.aborted) return;
 
     const checkedAt = Date.now();
-    this.store.recordCheck(monitor.id, result, attempts, checkedAt);
+    const inMaintenance = this.store.activeMaintenance(checkedAt) !== null;
+    this.store.recordCheck(
+      monitor.id,
+      result,
+      attempts,
+      checkedAt,
+      inMaintenance,
+    );
 
     const status: MonitorStatus = result.ok ? "up" : "down";
     const previous = this.store.getState(monitor.id);
+    const since =
+      previous && previous.status === status ? previous.since : checkedAt;
+    const decision = decideAnnouncement(
+      { status, since },
+      previous,
+      inMaintenance,
+    );
     const current: MonitorState = {
       status,
-      since:
-        previous && previous.status === status ? previous.since : checkedAt,
+      since,
       lastCheckedAt: checkedAt,
       lastMessage: result.message,
+      lastLatencyMs: result.ok ? result.latencyMs : null,
+      announcedStatus: decision.announcedStatus,
+      announcedSince: decision.announcedSince,
     };
     this.store.saveState(monitor.id, current);
 
-    if (previous?.status === status) return;
+    if (previous?.status !== status)
+      logger.info(
+        `${monitor.name} is ${status}${result.message ? ` (${result.message})` : ""}${inMaintenance ? " during maintenance" : ""}`,
+      );
 
-    logger.info(
-      `${monitor.name} is ${status}${result.message ? ` (${result.message})` : ""}`,
-    );
+    if (!decision.announce) return;
     for (const listener of this.listeners)
-      listener({ monitor, previous: previous?.status ?? null, current });
+      listener({
+        monitor,
+        status,
+        at: checkedAt,
+        message: result.message,
+        downSince: decision.downSince,
+      });
   }
 }

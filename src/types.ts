@@ -2,6 +2,17 @@ export type MonitorGroup = "core" | "media" | "other";
 
 export type MonitorStatus = "up" | "down";
 
+export const INCIDENT_STATUSES = [
+  "investigating",
+  "identified",
+  "monitoring",
+  "resolved",
+] as const;
+export type IncidentStatus = (typeof INCIDENT_STATUSES)[number];
+
+export const INCIDENT_IMPACTS = ["minor", "major"] as const;
+export type IncidentImpact = (typeof INCIDENT_IMPACTS)[number];
+
 export interface HttpExpectation {
   jsonField?: string;
   jsonEquals?: string;
